@@ -4129,6 +4129,8 @@ static void applyOptimalWindowSize() {
 
 int main() {
     SetConsoleTitleA("RolsTracker");
+    // Ask Windows Terminal / VT-compatible hosts to open at a comfortable size so nothing clips
+    std::cout << "\x1b[8;36;124t" << std::flush;
     // Step console font down by 1 size so all lobby info fits cleanly without clipping
     {
         HANDLE hOut = GetStdHandle(STD_OUTPUT_HANDLE);
