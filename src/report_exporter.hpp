@@ -302,7 +302,7 @@ inline nlohmann::json collectSystemSpecs(const std::string& appVersion, const st
     return sys;
 }
 
-inline std::string exportEncryptedReportZip(const std::string& logPath, const std::string& appVersion, const std::string& installMode, std::string& outFileName) {
+inline std::string exportEncryptedReportZip(const std::string& logPath, const std::string& appVersion, const std::string& installMode, std::string& outFileName, const std::string& logsDir = "") {
     // Timestamp
     std::time_t now = std::time(nullptr);
     std::tm tmBuf{};
@@ -311,22 +311,47 @@ inline std::string exportEncryptedReportZip(const std::string& logPath, const st
     tsStream << std::put_time(&tmBuf, "%Y-%m-%d_%H-%M-%S");
     std::string ts = tsStream.str();
 
-    // Read full log (cap at 10 MB tail so ZIP always stays < 50 MB)
-    std::string logText;
-    {
-        std::ifstream ifs(logPath, std::ios::binary);
-        if (ifs.is_open()) {
-            ifs.seekg(0, std::ios::end);
-            auto sz = ifs.tellg();
-            const std::streamoff maxBytes = 10 * 1024 * 1024;
-            if (sz > maxBytes) {
-                ifs.seekg(sz - maxBytes, std::ios::beg);
-            } else {
-                ifs.seekg(0, std::ios::beg);
-            }
-            logText.assign((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
-        } else {
-            logText = "(debug.log not found)";
+    auto readFileTail = [](const std::string& path, std::streamoff maxBytes) -> std::string {
+        std::ifstream ifs(path, std::ios::binary);
+        if (!ifs.is_open()) return "";
+        ifs.seekg(0, std::ios::end);
+        auto sz = ifs.tellg();
+        if (sz > maxBytes) ifs.seekg(sz - maxBytes, std::ios::beg);
+        else ifs.seekg(0, std::ios::beg);
+        return std::string((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+    };
+
+    // Current session log (cap at 5 MB)
+    std::string logText = readFileTail(logPath, 5 * 1024 * 1024);
+    if (logText.empty()) logText = "(current session log empty or not found)";
+
+    // Collect up to 3 most recent previous session logs (so crashes from prior runs are included!)
+    nlohmann::json prevSessions = nlohmann::json::array();
+    if (!logsDir.empty()) {
+        std::vector<std::pair<FILETIME, std::pair<std::string, std::string>>> found;
+        WIN32_FIND_DATAA fd{};
+        std::string pattern = logsDir + "\\session_*.log";
+        HANDLE hFind = FindFirstFileA(pattern.c_str(), &fd);
+        if (hFind != INVALID_HANDLE_VALUE) {
+            do {
+                if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
+                    std::string full = logsDir + "\\" + fd.cFileName;
+                    if (_stricmp(full.c_str(), logPath.c_str()) != 0) {
+                        found.push_back({fd.ftLastWriteTime, {std::string(fd.cFileName), full}});
+                    }
+                }
+            } while (FindNextFileA(hFind, &fd));
+            FindClose(hFind);
+        }
+        std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) {
+            return CompareFileTime(&a.first, &b.first) > 0; // newest first
+        });
+        size_t take = std::min(size_t(3), found.size());
+        for (size_t i = 0; i < take; ++i) {
+            nlohmann::json item;
+            item["name"] = found[i].second.first;
+            item["log"] = readFileTail(found[i].second.second, 2 * 1024 * 1024);
+            prevSessions.push_back(item);
         }
     }
 
@@ -336,6 +361,7 @@ inline std::string exportEncryptedReportZip(const std::string& logPath, const st
     report["system"] = collectSystemSpecs(appVersion, installMode);
     report["logPath"] = logPath;
     report["log"] = logText;
+    report["prevSessions"] = prevSessions;
 
     std::string plainJson = report.dump(2, ' ', false, nlohmann::json::error_handler_t::replace);
     std::vector<uint8_t> nonce;

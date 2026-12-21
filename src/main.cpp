@@ -161,16 +161,54 @@ std::string getSettingsPath() {
     return getAppDataDir() + "\\settings.json";
 }
 
-std::string getLogFilePath() {
+static std::string g_sessionLogFile;
+
+std::string getLogsDir() {
+    std::string baseDir;
     if (g_installMode == "appdata") {
         char localApp[MAX_PATH];
         if (SHGetFolderPathA(NULL, CSIDL_LOCAL_APPDATA, NULL, 0, localApp) == S_OK) {
-            std::string dir = std::string(localApp) + "\\Programs\\RolsTracker";
-            CreateDirectoryA(dir.c_str(), NULL);
-            return dir + "\\debug.log";
+            baseDir = std::string(localApp) + "\\Programs\\RolsTracker";
+            CreateDirectoryA(baseDir.c_str(), NULL);
         }
     }
-    return getExeDir() + "\\debug.log";
+    if (baseDir.empty()) baseDir = getExeDir();
+    std::string logsDir = baseDir + "\\logs";
+    CreateDirectoryA(logsDir.c_str(), NULL);
+    return logsDir;
+}
+
+std::string getLogFilePath() {
+    if (!g_sessionLogFile.empty()) return g_sessionLogFile;
+    std::string dir = getLogsDir();
+    auto now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+    std::tm tm = {};
+    localtime_s(&tm, &now);
+    char buf[40];
+    std::strftime(buf, sizeof(buf), "session_%Y-%m-%d_%H-%M-%S.log", &tm);
+    g_sessionLogFile = dir + "\\" + buf;
+
+    // Keep only the newest 10 session logs
+    try {
+        std::vector<std::pair<FILETIME, std::string>> files;
+        WIN32_FIND_DATAA fd{};
+        HANDLE h = FindFirstFileA((dir + "\\session_*.log").c_str(), &fd);
+        if (h != INVALID_HANDLE_VALUE) {
+            do {
+                if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
+                    files.push_back({fd.ftLastWriteTime, dir + "\\" + fd.cFileName});
+                }
+            } while (FindNextFileA(h, &fd));
+            FindClose(h);
+        }
+        std::sort(files.begin(), files.end(), [](const auto& a, const auto& b) {
+            return CompareFileTime(&a.first, &b.first) > 0;
+        });
+        for (size_t i = 10; i < files.size(); ++i) {
+            DeleteFileA(files[i].second.c_str());
+        }
+    } catch (...) {}
+    return g_sessionLogFile;
 }
 
 void restartApp(bool clearCache = false) {
@@ -371,7 +409,7 @@ void openLogFolder() {
 
 void triggerExportReport() {
     std::string fname;
-    std::string fullPath = rt_report::exportEncryptedReportZip(getLogFilePath(), CURRENT_VERSION, g_installMode, fname);
+    std::string fullPath = rt_report::exportEncryptedReportZip(getLogFilePath(), CURRENT_VERSION, g_installMode, fname, getLogsDir());
     if (!fullPath.empty()) {
         setClipboardTextUTF8(fullPath);
         g_reportExportStatus = "ZIP сохранён: " + fname;
@@ -5098,6 +5136,15 @@ int main() {
         }
 
         if (event.is_mouse() && event.mouse().button == ftxui::Mouse::Left && event.mouse().motion == ftxui::Mouse::Pressed) {
+            {
+                std::string vw = (g_currentView == AppView::MAIN ? "MAIN" : (g_currentView == AppView::PLAYER_STATS ? "PLAYER_STATS" : "OTHER"));
+                std::string tg = "";
+                if (g_exportReportBtnBox.Contain(event.mouse().x, event.mouse().y)) tg = "Отчёт";
+                else if (g_restartBtnBox.Contain(event.mouse().x, event.mouse().y)) tg = "Рестарт";
+                else if (g_myStatsBox.Contain(event.mouse().x, event.mouse().y)) tg = "Мои скины";
+                else if (g_backButtonBox.Contain(event.mouse().x, event.mouse().y)) tg = "Назад";
+                Log("[REPLAY] {\"type\":\"click\",\"view\":\"" + vw + "\",\"x\":" + std::to_string(event.mouse().x) + ",\"y\":" + std::to_string(event.mouse().y) + ",\"target\":\"" + tg + "\"}");
+            }
             if (g_restartBtnBox.Contain(event.mouse().x, event.mouse().y)) {
                 g_activeButton = "restart_open";
                 g_lastButtonClickTime = std::chrono::steady_clock::now();
