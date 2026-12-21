@@ -763,7 +763,7 @@ inline ftxui::Element renderFTXUI(const MatchState& state, const Session& sessio
 
         auto myMmrBadge = renderMyMMRBadge(myTier, myRR, myPeakTier, myPeakRR, 0);
 
-        auto restartBtn = renderButton("🔄 ПЕРЕЗАПУСК", g_restartBtnBox, ftxui::Color::RedLight, "restart_open", g_mousePressed) | ftxui::reflect(g_restartBtnBox);
+        auto restartBtn = (ftxui::text(" ↻ Рестарт ") | ftxui::color(ftxui::Color::RedLight) | ftxui::bgcolor(ftxui::Color::RGB(32, 16, 16)) | ftxui::reflect(g_restartBtnBox));
         auto pickAgentBtn = renderButton(g_agentFixed ? "СМЕНИТЬ АГЕНТА" : "ВЫБРАТЬ АГЕНТА", g_pickAgentBtnBox, ftxui::Color::GreenLight, "pick_agent_open", g_mousePressed) | ftxui::reflect(g_pickAgentBtnBox);
 
         auto fixedBadge = (g_agentFixed && !g_fixedAgentName.empty()) ? ftxui::hbox({
@@ -797,7 +797,7 @@ inline ftxui::Element renderFTXUI(const MatchState& state, const Session& sessio
                 ftxui::text("   "),
                 ftxui::text(""), // Auto-pick removed in v3.6.2
                 ftxui::text("   "),
-                renderButton("💾 ОТЧЁТ [L]", g_exportReportBtnBox, ftxui::Color::CyanLight, "export_report", g_mousePressed) | ftxui::reflect(g_exportReportBtnBox),
+                (ftxui::text(" Отчёт ") | ftxui::color(ftxui::Color::CyanLight) | ftxui::bgcolor(ftxui::Color::RGB(16, 30, 34)) | ftxui::reflect(g_exportReportBtnBox)),
                 ftxui::text(""),
                 ftxui::filler()
             })
@@ -971,7 +971,7 @@ inline ftxui::Element renderFTXUI(const MatchState& state, const Session& sessio
     uiElements.push_back(ftxui::filler());
     uiElements.push_back(ftxui::separator());
 
-    auto restartBtn = renderButton("🔄 ПЕРЕЗАПУСК", g_restartBtnBox, ftxui::Color::RedLight, "restart_open", g_mousePressed) | ftxui::reflect(g_restartBtnBox);
+    auto restartBtn = (ftxui::text(" ↻ Рестарт ") | ftxui::color(ftxui::Color::RedLight) | ftxui::bgcolor(ftxui::Color::RGB(32, 16, 16)) | ftxui::reflect(g_restartBtnBox));
     auto pickAgentBtn = renderButton(g_agentFixed ? "СМЕНИТЬ АГЕНТА" : "ВЫБРАТЬ АГЕНТА", g_pickAgentBtnBox, ftxui::Color::GreenLight, "pick_agent_open", g_mousePressed) | ftxui::reflect(g_pickAgentBtnBox);
 
     auto fixedBadge = (g_agentFixed && !g_fixedAgentName.empty()) ? ftxui::hbox({
@@ -1003,7 +1003,7 @@ inline ftxui::Element renderFTXUI(const MatchState& state, const Session& sessio
     bottomBarItems.push_back(ftxui::text("   "));
     // Auto-pick removed in v3.6.2
     bottomBarItems.push_back(ftxui::text("   "));
-    bottomBarItems.push_back(renderButton("💾 ОТЧЁТ [L]", g_exportReportBtnBox, ftxui::Color::CyanLight, "export_report", g_mousePressed) | ftxui::reflect(g_exportReportBtnBox));
+    bottomBarItems.push_back((ftxui::text(" Отчёт ") | ftxui::color(ftxui::Color::CyanLight) | ftxui::bgcolor(ftxui::Color::RGB(16, 30, 34)) | ftxui::reflect(g_exportReportBtnBox)));
     if (g_agentFixed && !g_fixedAgentName.empty()) {
         bottomBarItems.push_back(fixedBadge);
     }
@@ -1012,7 +1012,7 @@ inline ftxui::Element renderFTXUI(const MatchState& state, const Session& sessio
         bottomBarItems.push_back(dodgeControl);
     }
     bottomBarItems.push_back(ftxui::filler() | ftxui::flex);
-    bottomBarItems.push_back(renderButton("Мои скины и статистика", g_myStatsBox, ftxui::Color::YellowLight, "my_stats", g_mousePressed) | ftxui::reflect(g_myStatsBox));
+    bottomBarItems.push_back((ftxui::text(" Мои скины ") | ftxui::color(ftxui::Color::YellowLight) | ftxui::bgcolor(ftxui::Color::RGB(34, 30, 14)) | ftxui::reflect(g_myStatsBox)));
     bottomBarItems.push_back(ftxui::filler() | ftxui::flex);
 
     uiElements.push_back(ftxui::hbox(std::move(bottomBarItems)));

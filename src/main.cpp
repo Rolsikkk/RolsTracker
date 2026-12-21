@@ -4091,6 +4091,21 @@ static void applyOptimalWindowSize() {
 
 int main() {
     SetConsoleTitleA("RolsTracker");
+    // Step console font down by 1 size so all lobby info fits cleanly without clipping
+    {
+        HANDLE hOut = GetStdHandle(STD_OUTPUT_HANDLE);
+        if (hOut && hOut != INVALID_HANDLE_VALUE) {
+            CONSOLE_FONT_INFOEX cfi = {};
+            cfi.cbSize = sizeof(cfi);
+            if (GetCurrentConsoleFontEx(hOut, FALSE, &cfi)) {
+                if (cfi.dwFontSize.Y > 12) {
+                    cfi.dwFontSize.Y = (SHORT)(cfi.dwFontSize.Y - 2);
+                    cfi.dwFontSize.X = 0;
+                    SetCurrentConsoleFontEx(hOut, FALSE, &cfi);
+                }
+            }
+        }
+    }
     Log("Starting main()");
     SetUnhandledExceptionFilter(logUnhandledException);
     std::set_terminate(logTerminateHandler);
