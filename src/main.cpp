@@ -50,7 +50,7 @@ using json = nlohmann::json;
 #pragma comment(lib, "crypt32.lib")
 
 // Application Version Constant
-const std::string CURRENT_VERSION = "v3.6.2";
+const std::string CURRENT_VERSION = "v3.6.3";
 const std::string GITHUB_REPO     = "Rolsikkk/RolsTraker";
 
 struct PlayerStats {
@@ -4726,26 +4726,50 @@ int main() {
                                         if (type.empty()) type = "RESTRICTION";
 
                                         if (type == "WARNING") continue;
-                                        std::string expiryStr = getJsonKeyStr(p, {"Expiry"});
-                                        std::string mskTime = expiryStr;
+                                        std::string expiryStr = getJsonKeyStr(p, {"Expiry", "expiry", "Expiration"});
+                                        std::time_t nowUtc = std::time(nullptr);
+                                        std::time_t expUtc = 0;
+                                        std::string mskTime = "";
+
                                         if (!expiryStr.empty() && expiryStr.find('T') != std::string::npos) {
-                                            expiryStr = expiryStr.substr(0, expiryStr.find('.'));
+                                            std::string clean = expiryStr.substr(0, expiryStr.find('.'));
+                                            if (!clean.empty() && clean.back() == 'Z') clean.pop_back();
                                             int year, month, day, hour, min, sec;
-                                            if (sscanf(expiryStr.c_str(), "%d-%d-%dT%d:%d:%d", &year, &month, &day, &hour, &min, &sec) == 6) {
-                                                std::tm tm = {};
-                                                tm.tm_year = year - 1900;
-                                                tm.tm_mon = month - 1;
-                                                tm.tm_mday = day;
-                                                tm.tm_hour = hour + 3; // UTC+3 for MSK
-                                                tm.tm_min = min;
-                                                tm.tm_sec = sec;
-                                                tm.tm_isdst = -1;
-                                                std::mktime(&tm);
-                                                
-                                                char buf[64];
-                                                std::strftime(buf, sizeof(buf), "%d.%m.%Y %H:%M", &tm);
-                                                mskTime = std::string(buf) + " (МСК)";
+                                            if (sscanf(clean.c_str(), "%d-%d-%dT%d:%d:%d", &year, &month, &day, &hour, &min, &sec) == 6) {
+                                                std::tm tmUtc = {};
+                                                tmUtc.tm_year = year - 1900;
+                                                tmUtc.tm_mon = month - 1;
+                                                tmUtc.tm_mday = day;
+                                                tmUtc.tm_hour = hour;
+                                                tmUtc.tm_min = min;
+                                                tmUtc.tm_sec = sec;
+                                                expUtc = _mkgmtime(&tmUtc);
                                             }
+                                        }
+                                        if (expUtc == 0 && p.contains("ExpirationMillis") && p["ExpirationMillis"].is_number()) {
+                                            expUtc = static_cast<std::time_t>(p["ExpirationMillis"].get<long long>() / 1000LL);
+                                        }
+                                        if (expUtc > 0 && expUtc <= nowUtc) continue;
+
+                                        if (expUtc > 0) {
+                                            std::time_t mskEpoch = expUtc + 3 * 3600;
+                                            std::tm tmMsk = {};
+                                            gmtime_s(&tmMsk, &mskEpoch);
+                                            char buf[64];
+                                            std::strftime(buf, sizeof(buf), "%d.%m.%Y %H:%M", &tmMsk);
+                                            long long rem = static_cast<long long>(expUtc - nowUtc);
+                                            long long rh = rem / 3600;
+                                            long long rm = (rem % 3600) / 60;
+                                            mskTime = std::string(buf) + " (МСК)";
+                                            if (rem > 0) {
+                                                mskTime += " · осталось ";
+                                                if (rh > 0) mskTime += std::to_string(rh) + "ч ";
+                                                mskTime += std::to_string(rm) + "м";
+                                            }
+                                        } else if (!expiryStr.empty()) {
+                                            mskTime = expiryStr;
+                                        } else {
+                                            continue;
                                         }
 
                                         std::string friendlyName = type;
