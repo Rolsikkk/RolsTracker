@@ -2,6 +2,7 @@
 #include <windows.h>
 #include <shlobj.h>
 #include <cstdint>
+#include <cstdlib>
 #include <cstdio>
 #include <ctime>
 #include <fstream>
@@ -15,8 +16,19 @@
 
 namespace rt_report {
 
-static constexpr const char* REPORT_SECRET = "RolsTrackerReportKey_v360_2026_Secure";
+#ifndef ROLSTRACKER_REPORT_KEY
+#define ROLSTRACKER_REPORT_KEY ""
+#endif
 static constexpr const char* REPORT_FORMAT = "rolstracker-report-v1";
+
+inline std::string getReportSecret() {
+    std::string key = ROLSTRACKER_REPORT_KEY;
+    if (!key.empty()) return key;
+    if (const char* envKey = std::getenv("ROLSTRACKER_REPORT_KEY")) {
+        if (envKey[0] != '\0') return std::string(envKey);
+    }
+    return "";
+}
 
 // Minimal self-contained SHA-256 (zero external deps)
 struct Sha256 {
@@ -129,7 +141,11 @@ inline std::vector<uint8_t> encryptPayload(const std::string& plain, std::vector
     std::random_device rd;
     for (auto& x : outNonce) x = uint8_t(rd() & 0xFF);
 
-    const std::string secret(REPORT_SECRET);
+    std::string secret = getReportSecret();
+    if (secret.empty()) {
+        secret.resize(32);
+        for (auto& ch : secret) ch = char(rd() & 0xFF);
+    }
     std::vector<uint8_t> out;
     out.reserve(6 + 16 + plain.size());
     // Header: "RTLOG1" + 16-byte nonce

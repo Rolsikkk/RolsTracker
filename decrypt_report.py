@@ -8,14 +8,22 @@ Usage:
 
 import hashlib
 import json
+import os
 import sys
 import zipfile
 from pathlib import Path
 
-REPORT_SECRET = b"RolsTrackerReportKey_v360_2026_Secure"
+
+def get_report_secret(cli_key: str | None = None) -> bytes:
+    key = cli_key or os.environ.get("ROLSTRACKER_REPORT_KEY", "")
+    if not key:
+        raise SystemExit(
+            "Missing report key. Set ROLSTRACKER_REPORT_KEY env var or pass --key <secret>."
+        )
+    return key.encode("utf-8")
 
 
-def decrypt_rtenc(blob: bytes) -> str:
+def decrypt_rtenc(blob: bytes, secret: bytes) -> str:
     if len(blob) < 22 or blob[:6] != b"RTLOG1":
         raise ValueError("Invalid report.rtenc header")
     nonce = blob[6:22]
@@ -25,7 +33,7 @@ def decrypt_rtenc(blob: bytes) -> str:
     counter = 0
     pos = 0
     while pos < len(ciphertext):
-        seed = REPORT_SECRET + nonce + counter.to_bytes(4, "big")
+        seed = secret + nonce + counter.to_bytes(4, "big")
         ks = hashlib.sha256(seed).digest()
         chunk = ciphertext[pos : pos + 32]
         out.extend(b ^ k for b, k in zip(chunk, ks))
@@ -35,11 +43,22 @@ def decrypt_rtenc(blob: bytes) -> str:
 
 
 def main():
-    if len(sys.argv) < 2:
-        print("Usage: python decrypt_report.py <RolsTracker_Report_*.zip>")
+    args = sys.argv[1:]
+    cli_key = None
+    if "--key" in args:
+        idx = args.index("--key")
+        if idx + 1 >= len(args):
+            print("Usage: python decrypt_report.py <RolsTracker_Report_*.zip> [--key <secret>]")
+            sys.exit(1)
+        cli_key = args[idx + 1]
+        del args[idx : idx + 2]
+
+    if len(args) < 1:
+        print("Usage: python decrypt_report.py <RolsTracker_Report_*.zip> [--key <secret>]")
         sys.exit(1)
 
-    zip_path = Path(sys.argv[1])
+    secret = get_report_secret(cli_key)
+    zip_path = Path(args[0])
     with zipfile.ZipFile(zip_path, "r") as zf:
         manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
         enc = zf.read("report.rtenc")
@@ -47,7 +66,7 @@ def main():
     print("=== MANIFEST ===")
     print(json.dumps(manifest, ensure_ascii=False, indent=2))
 
-    plain = decrypt_rtenc(enc)
+    plain = decrypt_rtenc(enc, secret)
     out_file = zip_path.with_suffix(".decrypted.json")
     out_file.write_text(plain, encoding="utf-8")
     print(f"\nDecrypted saved to: {out_file}")
