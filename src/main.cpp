@@ -50,7 +50,7 @@ using json = nlohmann::json;
 #pragma comment(lib, "crypt32.lib")
 
 // Application Version Constant
-const std::string CURRENT_VERSION = "v3.6.7";
+const std::string CURRENT_VERSION = "v3.6.8";
 const std::string GITHUB_REPO     = "Rolsikkk/RolsTracker";
 
 struct PlayerStats {
@@ -65,7 +65,7 @@ struct PlayerStats {
     std::string favAgent = "";
     bool isPrivate = false;
     bool hasData = false;
-    std::string source = "Tracker.gg";
+    std::string source = "Riot API (20 матчей)";
 };
 
 static std::map<std::string, json> g_matchDetailsCache;
@@ -1995,7 +1995,7 @@ bool sendPlayerReport(const Session& session, const Lockfile& lock, const std::s
 }
 
 // -----------------------------------------------------------------------------
-// Fetch Stats (First Tracker.gg, with automatic instant fallback to Riot Match API)
+// Fetch Stats directly from Riot PD Match History API (last 20 matches)
 // -----------------------------------------------------------------------------
 inline std::string resolveAgentName(const std::string& characterId) {
     if (characterId.empty()) return "";
@@ -2018,96 +2018,9 @@ void fetchPlayerStats(const Session& session, const std::string& puuid, const st
 
     PlayerStats stats;
     stats.kdRatio = -2.0f; // Default N/A
-    bool trackerSuccess = false;
 
-    std::string actualName = gameName;
-    std::string actualTag = tagLine;
-    if (actualName.empty() || actualName == "Player" || actualTag.empty()) {
-        std::lock_guard<std::recursive_mutex> lk(g_mutex);
-        if (g_nameCache.count(puuid)) {
-            actualName = g_nameCache[puuid].first;
-            actualTag = g_nameCache[puuid].second;
-        }
-    }
-
-    // 1. Try Tracker.gg if gameName and tagLine are present
-    if (!actualName.empty() && actualName != "Player" && !actualTag.empty()) {
-        std::string url = "https://api.tracker.gg/api/v2/valorant/standard/profile/riot/" + urlEncode(actualName) + "%23" + urlEncode(actualTag);
-        std::string cmd = "-s --compressed -m 3 "
-            "-H \"User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36\" "
-            "-H \"Accept: application/json, text/plain, */*\" "
-            "-H \"Accept-Language: en-US,en;q=0.9\" "
-            "-H \"Referer: https://tracker.gg/\" "
-            "-H \"Origin: https://tracker.gg\" \"" + url + "\"";
-
-        std::string response = execCurl(cmd);
-        if (!response.empty() && response[0] == '{') {
-            try {
-                auto j = json::parse(response);
-                if (j.contains("errors") && j["errors"].is_array() && !j["errors"].empty()) {
-                    std::string errCode = getJsonKeyStr(j["errors"][0], {"code"});
-                    std::string errMsg = getJsonKeyStr(j["errors"][0], {"message"});
-                    std::string errCodeLower = errCode;
-                    std::string errMsgLower = errMsg;
-                    for (auto& c : errCodeLower) c = tolower(c);
-                    for (auto& c : errMsgLower) c = tolower(c);
-                    if (errCode == "CollectorResultStatus::Private" || 
-                        errCodeLower.find("private") != std::string::npos || 
-                        errMsgLower.find("private") != std::string::npos) {
-                        stats.isPrivate = true;
-                        stats.hasData = true;
-                        stats.source = "Tracker.gg";
-                        trackerSuccess = true;
-                    }
-                } else if (j.contains("data") && j["data"].contains("segments") && j["data"]["segments"].is_array()) {
-                    for (const auto& seg : j["data"]["segments"]) {
-                        std::string type = getJsonKeyStr(seg, {"type"});
-                        if (seg.contains("stats") && seg["stats"].is_object()) {
-                            const auto& s = seg["stats"];
-                            if (s.contains("kDRatio") && stats.kdRatio < 0.0f) {
-                                if (s["kDRatio"].contains("value") && s["kDRatio"]["value"].is_number()) {
-                                    stats.kdRatio = s["kDRatio"]["value"].get<float>();
-                                }
-                                if (s.contains("headshotsPercentage") && s["headshotsPercentage"].contains("value") && s["headshotsPercentage"]["value"].is_number()) {
-                                    stats.hsPercent = s["headshotsPercentage"]["value"].get<float>();
-                                }
-                                if (s.contains("dealtHeadshots") && s["dealtHeadshots"].contains("value") && s["dealtHeadshots"]["value"].is_number()) {
-                                    stats.headshots = s["dealtHeadshots"]["value"].get<int>();
-                                }
-                                if (s.contains("dealtBodyshots") && s["dealtBodyshots"].contains("value") && s["dealtBodyshots"]["value"].is_number()) {
-                                    stats.bodyshots = s["dealtBodyshots"]["value"].get<int>();
-                                }
-                                if (s.contains("dealtLegshots") && s["dealtLegshots"].contains("value") && s["dealtLegshots"]["value"].is_number()) {
-                                    stats.legshots = s["dealtLegshots"]["value"].get<int>();
-                                }
-                                if (s.contains("matchesWon") && s["matchesWon"].contains("value") && s["matchesWon"]["value"].is_number()) {
-                                    stats.matchesWon = s["matchesWon"]["value"].get<int>();
-                                }
-                                if (s.contains("matchesPlayed") && s["matchesPlayed"].contains("value") && s["matchesPlayed"]["value"].is_number()) {
-                                    stats.matchesPlayed = s["matchesPlayed"]["value"].get<int>();
-                                }
-                                if (s.contains("scorePerRound") && s["scorePerRound"].contains("value") && s["scorePerRound"]["value"].is_number()) {
-                                    stats.acs = (int)std::round(s["scorePerRound"]["value"].get<float>());
-                                }
-                                stats.hasData = true;
-                                stats.source = "Tracker.gg";
-                                trackerSuccess = true;
-                            }
-                        }
-                        if (type == "agent" && seg.contains("metadata") && seg["metadata"].contains("name")) {
-                            std::string agentName = getJsonKeyStr(seg["metadata"], {"name"});
-                            if (stats.favAgent.empty() && !agentName.empty()) {
-                                stats.favAgent = agentName;
-                            }
-                        }
-                    }
-                }
-            } catch (...) {}
-        }
-    }
-
-    // 2. Fallback to Riot Match History API (works directly, no Cloudflare block, works even for private profiles)
-    if (!trackerSuccess && !session.accessToken.empty() && !session.pdHost.empty()) {
+    // Fetch stats directly from Riot PD Match History API (last 20 matches, zero Cloudflare anti-bot blocks)
+    if (!session.accessToken.empty() && !session.pdHost.empty()) {
         std::string clientPlatform = getClientPlatformBase64();
         std::map<std::string, std::string> pdHeaders = {
             {"Authorization", "Bearer " + session.accessToken},
