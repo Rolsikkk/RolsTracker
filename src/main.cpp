@@ -50,8 +50,8 @@ using json = nlohmann::json;
 #pragma comment(lib, "crypt32.lib")
 
 // Application Version Constant
-const std::string CURRENT_VERSION = "v3.6.3";
-const std::string GITHUB_REPO     = "Rolsikkk/RolsTraker";
+const std::string CURRENT_VERSION = "v3.6.4";
+const std::string GITHUB_REPO     = "Rolsikkk/RolsTracker";
 
 struct PlayerStats {
     float kdRatio = -1.0f;
@@ -896,84 +896,14 @@ static bool isNewerVersion(const std::string& remote, const std::string& local) 
 }
 
 void startUpdateDownload() {
+    std::string url = "https://github.com/" + GITHUB_REPO + "/releases/latest";
     {
         std::lock_guard<std::mutex> lk(g_updateMutex);
-        if (g_updateInfo.isDownloading || g_updateInfo.downloadUrl.empty()) return;
-        g_updateInfo.isDownloading = true;
-        g_updateInfo.downloadPercent = 0;
-        g_updateInfo.statusText = "Подготовка: 0%";
+        g_showUpdateModal = false;
+        g_updateStatus = "opened releases page";
     }
-
-    std::thread([]() {
-        std::string downloadUrl;
-        std::string latestVersion;
-        {
-            std::lock_guard<std::mutex> lk(g_updateMutex);
-            downloadUrl = g_updateInfo.downloadUrl;
-            latestVersion = g_updateInfo.latestVersion;
-        }
-
-        char currentExePath[MAX_PATH];
-        GetModuleFileNameA(NULL, currentExePath, MAX_PATH);
-
-        std::string newExePath = std::string(currentExePath) + ".new";
-        std::string oldExePath = std::string(currentExePath) + ".old";
-
-        auto progressCb = [](int percent, size_t downloaded, size_t total) {
-            std::lock_guard<std::mutex> lk(g_updateMutex);
-            g_updateInfo.downloadPercent = percent;
-            if (percent >= 0 && total > 0) {
-                double curMB = (double)downloaded / (1024.0 * 1024.0);
-                double totMB = (double)total / (1024.0 * 1024.0);
-                char buf[128];
-                snprintf(buf, sizeof(buf), "Скачивание: %d%% (%.1f / %.1f МБ)", percent, curMB, totMB);
-                g_updateInfo.statusText = buf;
-            } else {
-                double curMB = (double)downloaded / (1024.0 * 1024.0);
-                char buf[128];
-                snprintf(buf, sizeof(buf), "Скачано: %.1f МБ...", curMB);
-                g_updateInfo.statusText = buf;
-            }
-        };
-
-        std::string token = getGitHubAuthToken();
-        if (downloadFileWithRedirects(downloadUrl, newExePath, token, progressCb)) {
-            std::error_code ec;
-            auto fsize = std::filesystem::file_size(newExePath, ec);
-            if (ec || fsize < 5000000) {
-                Log("[DOWNLOAD] Validation failed on downloaded file. Size: " + std::to_string(fsize));
-                DeleteFileA(newExePath.c_str());
-                std::lock_guard<std::mutex> lk(g_updateMutex);
-                g_updateInfo.isDownloading = false;
-                g_updateInfo.statusText = "Ошибка: неполный файл. Попробуйте позже.";
-                return;
-            }
-            {
-                std::lock_guard<std::mutex> lk(g_updateMutex);
-                g_updateInfo.statusText = "Установка и перезапуск...";
-            }
-            std::this_thread::sleep_for(std::chrono::milliseconds(800));
-
-            DeleteFileA(oldExePath.c_str());
-            MoveFileA(currentExePath, oldExePath.c_str());
-            MoveFileA(newExePath.c_str(), currentExePath);
-
-            std::this_thread::sleep_for(std::chrono::milliseconds(500));
-
-            STARTUPINFOA si = { sizeof(STARTUPINFOA) };
-            PROCESS_INFORMATION pi = {};
-            std::string quotedCmd = "\"" + std::string(currentExePath) + "\"";
-            if (CreateProcessA(NULL, (LPSTR)quotedCmd.c_str(), NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
-                CloseHandle(pi.hProcess);
-                CloseHandle(pi.hThread);
-            }
-            exit(0);
-        } else {
-            std::lock_guard<std::mutex> lk(g_updateMutex);
-            g_updateInfo.isDownloading = false;
-            g_updateInfo.statusText = "Ошибка загрузки файла. Попробуйте позже.";
-        }
-    }).detach();
+    Log("[UPDATE] Opening official GitHub Releases page: " + url);
+    ShellExecuteA(NULL, "open", url.c_str(), NULL, NULL, SW_SHOWNORMAL);
 }
 
 void checkAutoUpdate() {
@@ -1003,10 +933,10 @@ void checkAutoUpdate() {
                     g_updateInfo.releaseTitle = releaseName;
                     g_updateInfo.releaseNotes = releaseNotes;
                     g_updateInfo.downloadUrl = downloadUrl;
-                    g_updateStatus = "updating " + latestVersion;
+                    g_updateStatus = "available " + latestVersion;
                     g_showUpdateModal = true;
                 }
-                startUpdateDownload();
+                // Notify-only mode in v3.6.4: never silently download or overwrite the executable
                 return;
             }
         }
@@ -1056,10 +986,10 @@ void checkAutoUpdate() {
                         g_updateInfo.releaseTitle = releaseName;
                         g_updateInfo.releaseNotes = releaseNotes;
                         g_updateInfo.downloadUrl = downloadUrl;
-                        g_updateStatus = "updating " + latestVersion;
+                        g_updateStatus = "available " + latestVersion;
                         g_showUpdateModal = true;
                     }
-                    startUpdateDownload();
+                    // Notify-only mode in v3.6.4: never silently download or overwrite the executable
                     return;
                 }
             }
@@ -5260,7 +5190,7 @@ int main() {
             if (event == ftxui::Event::Return || 
                 (event.is_character() && (event.character() == "y" || event.character() == "Y" || 
                                           event.character() == "\xd0\xbd" || event.character() == "\xd0\x9d"))) {
-                startUpdateDownload();
+                // Notify-only mode in v3.6.4: never silently download or overwrite the executable
                 return true;
             }
             if (event == ftxui::Event::Escape || 
@@ -5278,7 +5208,7 @@ int main() {
                         if (g_updateNowBox.Contain(event.mouse().x, event.mouse().y)) {
                             g_activeButton = "update_now";
                             g_lastButtonClickTime = std::chrono::steady_clock::now();
-                            startUpdateDownload();
+                            // Notify-only mode in v3.6.4: never silently download or overwrite the executable
                             return true;
                         }
                         if (g_updateLaterBox.Contain(event.mouse().x, event.mouse().y)) {
