@@ -41,10 +41,11 @@ jobs:
           Copy-Item "RolsTracker.exe" "dist/RolsTracker-$ver.exe" -Force
           Copy-Item "RolsTracker.exe" "dist/RolsTracker.exe" -Force
           Compress-Archive -Path "dist/RolsTracker-$ver.exe" -DestinationPath "dist/RolsTracker-$ver.zip" -Force
-          Get-ChildItem dist -File | ForEach-Object {
+          $lines = Get-ChildItem dist -File | Where-Object { $_.Name -ne 'SHA256SUMS.txt' } | ForEach-Object {
             $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
             "$h  $($_.Name)"
-          } | Out-File -FilePath "dist/SHA256SUMS.txt" -Encoding ascii
+          }
+          $lines | Out-File -FilePath "dist/SHA256SUMS.txt" -Encoding ascii
           Get-Content "dist/SHA256SUMS.txt"
 
       - name: Publish Release Assets
