@@ -50,7 +50,7 @@ using json = nlohmann::json;
 #pragma comment(lib, "crypt32.lib")
 
 // Application Version Constant
-const std::string CURRENT_VERSION = "v3.6.6";
+const std::string CURRENT_VERSION = "v3.6.7";
 const std::string GITHUB_REPO     = "Rolsikkk/RolsTracker";
 
 struct PlayerStats {

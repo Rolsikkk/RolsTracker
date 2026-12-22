@@ -300,7 +300,7 @@ inline ftxui::Element buildTeamTable(const std::string& title, ftxui::Color titl
     static constexpr int COL_PARTY = 11;
     static constexpr int COL_NAME  = 34;
     static constexpr int COL_AGENT = 12;
-    static constexpr int COL_RANK  = 20;
+    static constexpr int COL_RANK  = 23;
     static constexpr int COL_KD    = 9;
 
     auto vsep = []() { return ftxui::text("│") | ftxui::color(ftxui::Color::GrayDark); };
@@ -327,7 +327,7 @@ inline ftxui::Element buildTeamTable(const std::string& title, ftxui::Color titl
 
         RankDisplay rankInfo = formatRank(p.rankTier, p.rankRR, p.peakRankTier, p.peakRankRR);
         std::string rankStr = rankInfo.name;
-        if (utf8_length(rankStr) > 18) rankStr = utf8_substr(rankStr, 16) + "..";
+        if (utf8_length(rankStr) > 21) rankStr = utf8_substr(rankStr, 19) + "..";
 
         std::string kdStr = "...";
         ftxui::Color kdColor = ftxui::Color::White;
