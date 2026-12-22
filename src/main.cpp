@@ -4070,18 +4070,23 @@ static void startLiveLobbySyncThread(std::map<std::string, std::string> mapNameM
                 MatchState snap;
                 std::string myPuuid;
                 std::string myHostName;
-                int myTier = 0, myRR = 0;
+                int myTier = 0, myRR = 0, myPeakTier = 0, myPeakRR = 0;
                 std::string myTeamId;
                 std::string penalties;
+                std::map<std::string, std::string> agentMapCopy;
                 std::map<std::string, PlayerWeaponLoadout> loadoutsCopy;
 
                 {
                     std::lock_guard<std::recursive_mutex> lk(g_mutex);
                     snap = g_liveMatchState;
-                    myPuuid = g_liveMyPuuid;
+                    myPuuid = !g_liveMyPuuid.empty() ? g_liveMyPuuid : g_localPuuid;
+                    agentMapCopy = g_globalAgentMap;
                     if (!myPuuid.empty() && g_rankCache.count(myPuuid)) {
-                        myTier = g_rankCache[myPuuid].tier;
-                        myRR = g_rankCache[myPuuid].rr;
+                        const auto& rk = g_rankCache[myPuuid];
+                        myTier = rk.tier;
+                        myRR = rk.rr;
+                        myPeakTier = rk.peakTier;
+                        myPeakRR = rk.peakRR;
                     }
                     for (const auto& p : snap.players) {
                         if (p.puuid == myPuuid) {
@@ -4099,7 +4104,16 @@ static void startLiveLobbySyncThread(std::map<std::string, std::string> mapNameM
                     penalties = g_penaltiesStatus;
                 }
 
+                // Compute average lobby rank (same logic as desktop UI)
+                int totalElo = 0, rankedCount = 0;
+                for (const auto& p : snap.players) {
+                    int t = p.rankTier >= 3 ? p.rankTier : p.peakRankTier;
+                    if (t >= 3) { totalElo += t; rankedCount++; }
+                }
+                int avgLobbyTier = rankedCount > 0 ? (int)std::round((double)totalElo / rankedCount) : 0;
+
                 nlohmann::json jSnap;
+                jSnap["version"] = CURRENT_VERSION;
                 jSnap["phase"] = snap.phase;
                 jSnap["gameMode"] = snap.gameMode;
                 std::string mName = snap.mapId;
@@ -4109,28 +4123,61 @@ static void startLiveLobbySyncThread(std::map<std::string, std::string> mapNameM
                 jSnap["hostName"] = myHostName.empty() ? "RolsTracker" : myHostName;
                 jSnap["myTier"] = myTier;
                 jSnap["myRR"] = myRR;
+                jSnap["myPeakTier"] = myPeakTier;
+                jSnap["myPeakRR"] = myPeakRR;
+                jSnap["avgLobbyTier"] = avgLobbyTier;
                 jSnap["myTeamId"] = myTeamId;
                 jSnap["penaltiesStatus"] = penalties;
 
                 nlohmann::json jPlayers = nlohmann::json::array();
                 for (const auto& p : snap.players) {
                     nlohmann::json jp;
+                    std::string resolvedAgent = p.characterId.empty() ? "Пикает..." : getAgentName(p.characterId, agentMapCopy);
+                    if (resolvedAgent.empty() || resolvedAgent == "?") {
+                        resolvedAgent = p.agentName.empty() ? "—" : p.agentName;
+                    }
+
                     jp["teamId"] = p.teamId;
                     jp["partyId"] = (p.partyId == "00000000-0000-0000-0000-000000000000") ? "" : p.partyId;
                     jp["gameName"] = p.gameName;
                     jp["tagLine"] = p.tagLine;
-                    jp["agentName"] = p.agentName;
+                    jp["agentName"] = resolvedAgent;
                     jp["rankTier"] = p.rankTier;
                     jp["rankRR"] = p.rankRR;
                     jp["peakRankTier"] = p.peakRankTier;
                     jp["peakRankRR"] = p.peakRankRR;
                     jp["kdRatio"] = p.kdRatio;
+                    jp["hsPercent"] = p.hsPercent;
+                    jp["wins"] = p.wins;
+                    jp["losses"] = std::max(0, p.losses);
+                    jp["headshots"] = p.headshots;
+                    jp["bodyshots"] = p.bodyshots;
+                    jp["legshots"] = p.legshots;
+                    jp["matchesWon"] = p.matchesWon;
+                    jp["matchesPlayed"] = p.matchesPlayed;
+                    jp["acs"] = p.acs;
+                    jp["favAgent"] = p.favAgent;
+                    jp["isPrivate"] = p.isPrivate;
+                    jp["isLoading"] = p.isLoading;
+                    jp["statsSource"] = p.statsSource;
+                    jp["isConnected"] = p.isConnected;
+                    jp["isReconnectable"] = p.isReconnectable;
+                    jp["connectionStatus"] = p.connectionStatus;
+                    jp["isMuted"] = p.isMuted;
                     jp["isBooster"] = p.isBooster;
+                    jp["skinsLoaded"] = p.skinsLoaded;
                     jp["customSkinCount"] = p.customSkinCount;
+                    jp["detectedPartySize"] = p.detectedPartySize;
+                    jp["detectedSharedMatches"] = p.detectedSharedMatches;
                     jp["detectedPartyLabel"] = p.detectedPartyLabel;
+                    jp["detectedPartyPartners"] = p.detectedPartyPartners;
                     jp["hasKuronami"] = p.hasKuronami;
+                    jp["kuronamiWeapon"] = p.kuronamiWeapon;
                     jp["hasNocturnum"] = p.hasNocturnum;
+                    jp["nocturnumWeapon"] = p.nocturnumWeapon;
                     jp["hasPrimordium"] = p.hasPrimordium;
+                    jp["primordiumWeapon"] = p.primordiumWeapon;
+                    jp["isSelf"] = (!myPuuid.empty() && p.puuid == myPuuid);
 
                     nlohmann::json jWeapons = nlohmann::json::array();
                     auto lit = loadoutsCopy.find(p.puuid);
@@ -4138,9 +4185,14 @@ static void startLiveLobbySyncThread(std::map<std::string, std::string> mapNameM
                         for (const auto& [_, w] : lit->second.weapons) {
                             nlohmann::json jw;
                             jw["weaponName"] = w.weaponName;
+                            jw["category"] = w.category;
+                            jw["categoryOrder"] = w.categoryOrder;
+                            jw["weaponOrder"] = w.weaponOrder;
                             jw["skinName"] = w.skinName;
                             jw["chromaName"] = w.chromaName;
+                            jw["fullName"] = w.fullName;
                             jw["isCustom"] = w.isCustom;
+                            jw["hasChromas"] = w.hasChromas;
                             jWeapons.push_back(jw);
                         }
                     }
@@ -5213,6 +5265,7 @@ int main() {
                 std::string vw = (g_currentView == AppView::MAIN ? "MAIN" : (g_currentView == AppView::PLAYER_STATS ? "PLAYER_STATS" : "OTHER"));
                 std::string tg = "";
                 if (g_exportReportBtnBox.Contain(event.mouse().x, event.mouse().y)) tg = "Отчёт";
+                else if (g_liveShareBtnBox.Contain(event.mouse().x, event.mouse().y)) tg = "Live ссылка";
                 else if (g_restartBtnBox.Contain(event.mouse().x, event.mouse().y)) tg = "Рестарт";
                 else if (g_myStatsBox.Contain(event.mouse().x, event.mouse().y)) tg = "Мои скины";
                 else if (g_backButtonBox.Contain(event.mouse().x, event.mouse().y)) tg = "Назад";

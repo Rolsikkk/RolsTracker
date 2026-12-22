@@ -297,27 +297,37 @@ inline std::string getAgentName(const std::string& characterId, const std::map<s
 }
 
 inline ftxui::Element buildTeamTable(const std::string& title, ftxui::Color titleColor, const std::vector<PlayerInfo>& team, const std::map<std::string, PartyColorInfo>& partyGroupMap, const std::map<std::string, std::string>& agentMap) {
-    std::vector<std::vector<ftxui::Element>> rows;
-    
-    // Compact Header
-    rows.push_back({
-        ftxui::text(" # ") | ftxui::bold,
-        ftxui::text(" Игрок ") | ftxui::bold,
-        ftxui::text(" Агент ") | ftxui::bold,
-        ftxui::text(" Ранг ") | ftxui::bold,
-        ftxui::text(" K/D ") | ftxui::bold
-    });
+    static constexpr int COL_PARTY = 11;
+    static constexpr int COL_NAME  = 34;
+    static constexpr int COL_AGENT = 12;
+    static constexpr int COL_RANK  = 20;
+    static constexpr int COL_KD    = 9;
+
+    auto vsep = []() { return ftxui::text("│") | ftxui::color(ftxui::Color::GrayDark); };
+
+    std::vector<ftxui::Element> bodyRows;
+
+    // Header row (fixed widths so Team 1 and Team 2 align identically)
+    bodyRows.push_back(ftxui::hbox({
+        ftxui::text("#")     | ftxui::bold | ftxui::center | ftxui::size(ftxui::WIDTH, ftxui::EQUAL, COL_PARTY),
+        vsep(),
+        ftxui::text(" Игрок") | ftxui::bold | ftxui::size(ftxui::WIDTH, ftxui::EQUAL, COL_NAME),
+        ftxui::text("Агент") | ftxui::bold | ftxui::center | ftxui::size(ftxui::WIDTH, ftxui::EQUAL, COL_AGENT),
+        ftxui::text("Ранг")  | ftxui::bold | ftxui::center | ftxui::size(ftxui::WIDTH, ftxui::EQUAL, COL_RANK),
+        ftxui::text("K/D")   | ftxui::bold | ftxui::center | ftxui::size(ftxui::WIDTH, ftxui::EQUAL, COL_KD)
+    }));
+    bodyRows.push_back(ftxui::separatorDouble());
 
     for (const auto& p : team) {
         std::string fullName = p.gameName + (p.tagLine.empty() ? "" : "#" + p.tagLine);
-        if (utf8_length(fullName) > 15) fullName = utf8_substr(fullName, 13) + "..";
+        if (utf8_length(fullName) > 16) fullName = utf8_substr(fullName, 14) + "..";
 
         std::string agent = p.characterId.empty() ? "Пикает..." : getAgentName(p.characterId, agentMap);
-        if (utf8_length(agent) > 9) agent = utf8_substr(agent, 7) + "..";
+        if (utf8_length(agent) > 10) agent = utf8_substr(agent, 8) + "..";
 
         RankDisplay rankInfo = formatRank(p.rankTier, p.rankRR, p.peakRankTier, p.peakRankRR);
         std::string rankStr = rankInfo.name;
-        if (utf8_length(rankStr) > 16) rankStr = utf8_substr(rankStr, 14) + "..";
+        if (utf8_length(rankStr) > 18) rankStr = utf8_substr(rankStr, 16) + "..";
 
         std::string kdStr = "...";
         ftxui::Color kdColor = ftxui::Color::White;
@@ -334,21 +344,7 @@ inline ftxui::Element buildTeamTable(const std::string& title, ftxui::Color titl
             }
         }
 
-        std::string wlStr = "...";
-        if (!p.isLoading) {
-            if (p.isPrivate) {
-                wlStr = "Закрыт";
-            } else if (p.matchesPlayed > 0) {
-                int losses = std::max(0, p.matchesPlayed - p.matchesWon);
-                wlStr = std::to_string(p.matchesWon) + "/" + std::to_string(losses);
-            } else if (p.wins >= 0) {
-                wlStr = std::to_string(p.wins) + "/" + std::to_string(p.losses);
-            } else {
-                wlStr = "N/A";
-            }
-        }
-
-        ftxui::Element partyIcon = ftxui::text("-") | ftxui::color(ftxui::Color::GrayDark);
+        ftxui::Element partyIcon = ftxui::text("-") | ftxui::color(ftxui::Color::GrayDark) | ftxui::center;
         ftxui::Color rColor = getRankColorFTX(p.rankTier > 2 ? p.rankTier : p.peakRankTier);
 
         if (!p.partyId.empty() && partyGroupMap.count(p.partyId)) {
@@ -367,12 +363,10 @@ inline ftxui::Element buildTeamTable(const std::string& title, ftxui::Color titl
             if (!pLabel.empty()) {
                 fullPartyStr += " " + pLabel;
             }
-            partyIcon = ftxui::text(" " + fullPartyStr + " ") | ftxui::color(pColor) | ftxui::bold;
+            partyIcon = ftxui::text(fullPartyStr) | ftxui::color(pColor) | ftxui::bold | ftxui::center;
         }
 
-        ftxui::Element nameElement;
         std::vector<ftxui::Element> nameParts;
-
         bool hasNoSkins = (p.skinsLoaded && p.customSkinCount == 0);
 
         if (!p.isConnected || !p.connectionStatus.empty()) {
@@ -381,7 +375,7 @@ inline ftxui::Element buildTeamTable(const std::string& title, ftxui::Color titl
             nameParts.push_back(ftxui::text(statusStr) | ftxui::bold | ftxui::inverted | ftxui::color(ftxui::Color::Red));
         } else if (hasNoSkins) {
             nameParts.push_back(ftxui::text(" " + fullName + " ") | ftxui::bold | ftxui::color(ftxui::Color::RedLight));
-            nameParts.push_back(ftxui::text("[СМУРФ] ") | ftxui::bold | ftxui::color(ftxui::Color::RedLight));
+            nameParts.push_back(ftxui::text("[СМУРФ]") | ftxui::bold | ftxui::color(ftxui::Color::RedLight));
         } else if ((p.hasKuronami ? 1 : 0) + (p.hasNocturnum ? 1 : 0) + (p.hasPrimordium ? 1 : 0) >= 2) {
             nameParts.push_back(ftxui::text(" " + fullName + " ") | ftxui::bold | ftxui::color(ftxui::Color::YellowLight) | ftxui::bgcolor(ftxui::Color::RGB(40, 20, 50)));
         } else if (p.hasKuronami) {
@@ -400,52 +394,35 @@ inline ftxui::Element buildTeamTable(const std::string& title, ftxui::Color titl
         if (p.isMuted) {
             nameParts.push_back(ftxui::text("[MUTE] ") | ftxui::bold | ftxui::color(ftxui::Color::RedLight));
         }
-
-        // Kuronami badge
         if (p.hasKuronami) {
-            nameParts.push_back(ftxui::text(" [КУРОНАМИ]") | ftxui::bold | ftxui::color(ftxui::Color::CyanLight) | ftxui::bgcolor(ftxui::Color::RGB(10, 30, 45)));
+            nameParts.push_back(ftxui::text("[КУРОНАМИ]") | ftxui::bold | ftxui::color(ftxui::Color::CyanLight) | ftxui::bgcolor(ftxui::Color::RGB(10, 30, 45)));
+        } else if (p.hasNocturnum) {
+            nameParts.push_back(ftxui::text("[НОКТЮРНУМ]") | ftxui::bold | ftxui::color(ftxui::Color::MagentaLight) | ftxui::bgcolor(ftxui::Color::RGB(45, 10, 35)));
+        } else if (p.hasPrimordium) {
+            nameParts.push_back(ftxui::text("[ПРИМОРДИУМ]") | ftxui::bold | ftxui::color(ftxui::Color::RedLight) | ftxui::bgcolor(ftxui::Color::RGB(55, 15, 10)));
         }
 
-        // Nocturnum / Остриё тьмы badge
-        if (p.hasNocturnum) {
-            nameParts.push_back(ftxui::text(" [НОКТЮРНУМ]") | ftxui::bold | ftxui::color(ftxui::Color::MagentaLight) | ftxui::bgcolor(ftxui::Color::RGB(45, 10, 35)));
-        }
-
-        // Primordium / Первоначало badge
-        if (p.hasPrimordium) {
-            nameParts.push_back(ftxui::text(" [ПРИМОРДИУМ]") | ftxui::bold | ftxui::color(ftxui::Color::RedLight) | ftxui::bgcolor(ftxui::Color::RGB(55, 15, 10)));
-        }
-
-        // Smurf & Booster detection (disabled)
-
-        nameElement = ftxui::hbox(nameParts) | ftxui::reflect(g_playerBoxes[p.puuid]);
+        nameParts.push_back(ftxui::filler());
+        ftxui::Element nameElement = ftxui::hbox(std::move(nameParts))
+            | ftxui::size(ftxui::WIDTH, ftxui::EQUAL, COL_NAME)
+            | ftxui::reflect(g_playerBoxes[p.puuid]);
         if (g_playerBoxes.count(p.puuid) && g_playerBoxes[p.puuid].Contain(g_mouseX, g_mouseY)) {
             nameElement = nameElement | ftxui::inverted;
         }
 
-        rows.push_back({
-            partyIcon,
+        bodyRows.push_back(ftxui::hbox({
+            partyIcon | ftxui::size(ftxui::WIDTH, ftxui::EQUAL, COL_PARTY),
+            vsep(),
             nameElement,
-            ftxui::text(" " + agent + " "),
-            ftxui::text(" " + rankStr + " ") | ftxui::color(rColor),
-            ftxui::text(" " + kdStr + " ") | ftxui::color(kdColor)
-        });
+            ftxui::text(agent) | ftxui::center | ftxui::size(ftxui::WIDTH, ftxui::EQUAL, COL_AGENT),
+            ftxui::text(rankStr) | ftxui::color(rColor) | ftxui::center | ftxui::size(ftxui::WIDTH, ftxui::EQUAL, COL_RANK),
+            ftxui::text(kdStr) | ftxui::color(kdColor) | ftxui::center | ftxui::size(ftxui::WIDTH, ftxui::EQUAL, COL_KD)
+        }));
     }
-
-    auto table = ftxui::Table(rows);
-    table.SelectAll().Border(ftxui::LIGHT);
-    table.SelectRow(0).Decorate(ftxui::bold);
-    table.SelectRow(0).BorderBottom(ftxui::DOUBLE);
-    table.SelectColumn(0).BorderRight(ftxui::LIGHT);
-    
-    table.SelectColumn(0).DecorateCells(ftxui::center);
-    table.SelectColumn(2).DecorateCells(ftxui::center);
-    table.SelectColumn(3).DecorateCells(ftxui::center);
-    table.SelectColumn(4).DecorateCells(ftxui::center);
 
     return ftxui::vbox({
         ftxui::text(title) | ftxui::color(titleColor) | ftxui::bold | ftxui::center,
-        table.Render()
+        ftxui::vbox(std::move(bodyRows)) | ftxui::border
     });
 }
 
