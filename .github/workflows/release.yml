@@ -58,3 +58,31 @@ jobs:
             dist/RolsTracker-*.zip
             dist/RolsTracker.exe
             dist/SHA256SUMS.txt
+
+      - name: Upload Release Binary to VirusTotal
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        env:
+          VT_API_KEY: ${{ secrets.VT_API_KEY }}
+        shell: pwsh
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:VT_API_KEY)) {
+            Write-Host "VT_API_KEY secret is not set; skipping VirusTotal upload."
+            exit 0
+          }
+          $ver = "${{ github.ref_name }}".TrimStart('v')
+          $exe = "dist/RolsTracker-$ver.exe"
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+          $resp = curl.exe -sS -w "`n%{http_code}" -X POST "https://www.virustotal.com/api/v3/files" `
+            -H "x-apikey: $env:VT_API_KEY" `
+            -F "file=@$exe"
+          $lines = $resp -split "`n"
+          $code = $lines[-1].Trim()
+          Write-Host "VirusTotal upload HTTP status: $code"
+          Write-Host "Report URL: https://www.virustotal.com/gui/file/$hash"
+          if ($code -ge 200 -and $code -lt 300) {
+            "### VirusTotal" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            "- SHA-256: ``$hash``" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            "- [Open VirusTotal Report](https://www.virustotal.com/gui/file/$hash)" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          } else {
+            Write-Warning "VirusTotal returned HTTP $code; continuing without failing release."
+          }
