@@ -133,6 +133,12 @@ ftxui::Box g_hiddenLogBtnBox;
 ftxui::Box g_exportReportBtnBox;
 std::string g_reportExportStatus;
 std::chrono::steady_clock::time_point g_reportExportStatusTime;
+#include "live_sync.hpp"
+ftxui::Box g_liveShareBtnBox;
+std::string g_liveShareStatus;
+std::chrono::steady_clock::time_point g_liveShareStatusTime;
+static std::mutex g_liveStateMutex;
+static std::string g_liveMyPuuid;
 void triggerExportReport();
 bool g_showOpenLogModal = false;
 ftxui::Box g_openLogYesBox;
@@ -4052,6 +4058,120 @@ static void applyOptimalWindowSize() {
     }).detach();
 }
 
+static void startLiveLobbySyncThread(std::map<std::string, std::string> mapNameMap) {
+    std::thread([mapNameMap]() {
+        const auto& id = rt_live::getIdentity();
+        std::string lastHash;
+        auto lastPush = std::chrono::steady_clock::now() - std::chrono::seconds(30);
+
+        while (true) {
+            std::this_thread::sleep_for(std::chrono::seconds(4));
+            try {
+                MatchState snap;
+                std::string myPuuid;
+                std::string myHostName;
+                int myTier = 0, myRR = 0;
+                std::string myTeamId;
+                std::string penalties;
+                std::map<std::string, PlayerWeaponLoadout> loadoutsCopy;
+
+                {
+                    std::lock_guard<std::recursive_mutex> lk(g_mutex);
+                    snap = g_liveMatchState;
+                    myPuuid = g_liveMyPuuid;
+                    if (!myPuuid.empty() && g_rankCache.count(myPuuid)) {
+                        myTier = g_rankCache[myPuuid].tier;
+                        myRR = g_rankCache[myPuuid].rr;
+                    }
+                    for (const auto& p : snap.players) {
+                        if (p.puuid == myPuuid) {
+                            myTeamId = p.teamId;
+                            myHostName = p.gameName;
+                        }
+                        auto it = g_playerLoadouts.find(p.puuid);
+                        if (it != g_playerLoadouts.end() && it->second.loaded) {
+                            loadoutsCopy[p.puuid] = it->second;
+                        }
+                    }
+                }
+                {
+                    std::lock_guard<std::mutex> lk(g_penaltiesMutex);
+                    penalties = g_penaltiesStatus;
+                }
+
+                nlohmann::json jSnap;
+                jSnap["phase"] = snap.phase;
+                jSnap["gameMode"] = snap.gameMode;
+                std::string mName = snap.mapId;
+                auto mit = mapNameMap.find(snap.mapId);
+                if (mit != mapNameMap.end()) mName = mit->second;
+                jSnap["mapName"] = mName;
+                jSnap["hostName"] = myHostName.empty() ? "RolsTracker" : myHostName;
+                jSnap["myTier"] = myTier;
+                jSnap["myRR"] = myRR;
+                jSnap["myTeamId"] = myTeamId;
+                jSnap["penaltiesStatus"] = penalties;
+
+                nlohmann::json jPlayers = nlohmann::json::array();
+                for (const auto& p : snap.players) {
+                    nlohmann::json jp;
+                    jp["teamId"] = p.teamId;
+                    jp["partyId"] = (p.partyId == "00000000-0000-0000-0000-000000000000") ? "" : p.partyId;
+                    jp["gameName"] = p.gameName;
+                    jp["tagLine"] = p.tagLine;
+                    jp["agentName"] = p.agentName;
+                    jp["rankTier"] = p.rankTier;
+                    jp["rankRR"] = p.rankRR;
+                    jp["peakRankTier"] = p.peakRankTier;
+                    jp["peakRankRR"] = p.peakRankRR;
+                    jp["kdRatio"] = p.kdRatio;
+                    jp["isBooster"] = p.isBooster;
+                    jp["customSkinCount"] = p.customSkinCount;
+                    jp["detectedPartyLabel"] = p.detectedPartyLabel;
+                    jp["hasKuronami"] = p.hasKuronami;
+                    jp["hasNocturnum"] = p.hasNocturnum;
+                    jp["hasPrimordium"] = p.hasPrimordium;
+
+                    nlohmann::json jWeapons = nlohmann::json::array();
+                    auto lit = loadoutsCopy.find(p.puuid);
+                    if (lit != loadoutsCopy.end()) {
+                        for (const auto& [_, w] : lit->second.weapons) {
+                            nlohmann::json jw;
+                            jw["weaponName"] = w.weaponName;
+                            jw["skinName"] = w.skinName;
+                            jw["chromaName"] = w.chromaName;
+                            jw["isCustom"] = w.isCustom;
+                            jWeapons.push_back(jw);
+                        }
+                    }
+                    jp["weapons"] = jWeapons;
+                    jPlayers.push_back(jp);
+                }
+                jSnap["players"] = jPlayers;
+
+                std::string snapStr = jSnap.dump();
+                std::string curHash = rt_live::sha256Hex(snapStr);
+                auto now = std::chrono::steady_clock::now();
+                auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(now - lastPush).count();
+                if (curHash == lastHash && elapsed < 15) continue;
+
+                nlohmann::json payload;
+                payload["room_id"] = id.roomId;
+                payload["write_token"] = id.writeToken;
+                payload["snapshot"] = jSnap;
+                std::string body = payload.dump();
+
+                auto resp = httpRequest("POST", "rolsik.bond", INTERNET_DEFAULT_HTTPS_PORT, "/api/live/push", {{"Content-Type", "application/json"}}, body, true, false);
+                if (resp.statusCode >= 200 && resp.statusCode < 300) {
+                    lastHash = curHash;
+                    lastPush = now;
+                }
+            } catch (...) {
+                // Non-fatal background sync
+            }
+        }
+    }).detach();
+}
 int main() {
     SetConsoleTitleA("RolsTracker");
     // Ask Windows Terminal / VT-compatible hosts to open at a comfortable size so nothing clips
@@ -4240,6 +4360,7 @@ int main() {
     Log("Starting getMapNameMap");
     auto mapNameMap = getMapNameMap();
     Log("getMapNameMap done");
+    startLiveLobbySyncThread(mapNameMap);
     
     g_globalAgentMap = agentMap;
     g_globalMapNameMap = mapNameMap;
@@ -4470,6 +4591,7 @@ int main() {
                         matchState = newState;
                     }
                     g_liveMatchState = matchState;
+                    if (!session.puuid.empty()) g_liveMyPuuid = session.puuid;
                     g_serverRegion = session.region;
                     currentPhase = matchState.phase;
                     if ((currentPhase == "pregame" || currentPhase == "coregame") && g_currentView == AppView::AGENT_PICK) {
@@ -5185,7 +5307,8 @@ int main() {
             if (event == ftxui::Event::Return || 
                 (event.is_character() && (event.character() == "y" || event.character() == "Y" || 
                                           event.character() == "\xd0\xbd" || event.character() == "\xd0\x9d"))) {
-                // Notify-only mode in v3.6.4: never silently download or overwrite the executable
+                ShellExecuteA(NULL, "open", "https://github.com/Rolsikkk/RolsTracker/releases/latest", NULL, NULL, SW_SHOWNORMAL);
+                g_showUpdateModal = false;
                 return true;
             }
             if (event == ftxui::Event::Escape || 
@@ -5203,7 +5326,8 @@ int main() {
                         if (g_updateNowBox.Contain(event.mouse().x, event.mouse().y)) {
                             g_activeButton = "update_now";
                             g_lastButtonClickTime = std::chrono::steady_clock::now();
-                            // Notify-only mode in v3.6.4: never silently download or overwrite the executable
+                            ShellExecuteA(NULL, "open", "https://github.com/Rolsikkk/RolsTracker/releases/latest", NULL, NULL, SW_SHOWNORMAL);
+                            g_showUpdateModal = false;
                             return true;
                         }
                         if (g_updateLaterBox.Contain(event.mouse().x, event.mouse().y)) {
@@ -5337,6 +5461,15 @@ int main() {
             }
 
             if (g_currentView == AppView::MAIN) {
+                                if (g_liveShareBtnBox.Contain(event.mouse().x, event.mouse().y)) {
+                    g_activeButton = "live_share";
+                    g_lastButtonClickTime = std::chrono::steady_clock::now();
+                    std::string liveUrl = rt_live::getIdentity().url;
+                    setClipboardTextUTF8(liveUrl);
+                    g_liveShareStatus = "✓ Скопировано!";
+                    g_liveShareStatusTime = std::chrono::steady_clock::now();
+                    return true;
+                }
                 if (g_exportReportBtnBox.Contain(event.mouse().x, event.mouse().y)) {
                     g_activeButton = "export_report";
                     g_lastButtonClickTime = std::chrono::steady_clock::now();

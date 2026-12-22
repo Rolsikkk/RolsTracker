@@ -90,6 +90,9 @@ extern ftxui::Box g_hiddenLogBtnBox;
 extern ftxui::Box g_exportReportBtnBox;
 extern std::string g_reportExportStatus;
 extern std::chrono::steady_clock::time_point g_reportExportStatusTime;
+extern ftxui::Box g_liveShareBtnBox;
+extern std::string g_liveShareStatus;
+extern std::chrono::steady_clock::time_point g_liveShareStatusTime;
 extern bool g_showOpenLogModal;
 extern ftxui::Box g_openLogYesBox;
 extern ftxui::Box g_openLogNoBox;
@@ -678,7 +681,7 @@ inline ftxui::Element renderUpdateModal() {
             ftxui::text("")
         });
     } else {
-        auto updateBtn = renderButton("ОБНОВИТЬ СЕЙЧАС", g_updateNowBox, ftxui::Color::GreenLight, "update_now", g_mousePressed)
+        auto updateBtn = renderButton("СКАЧАТЬ НА GITHUB", g_updateNowBox, ftxui::Color::GreenLight, "update_now", g_mousePressed)
                        | ftxui::reflect(g_updateNowBox);
         auto laterBtn = renderButton("НАПОМНИТЬ ПОЗЖЕ", g_updateLaterBox, ftxui::Color::GrayLight, "update_later", g_mousePressed)
                       | ftxui::reflect(g_updateLaterBox);
@@ -818,6 +821,16 @@ inline ftxui::Element renderFTXUI(const MatchState& state, const Session& sessio
                 ftxui::text(""), // Auto-pick removed in v3.6.2
                 ftxui::text("   "),
                 renderButton("Отчёт", g_exportReportBtnBox, ftxui::Color::CyanLight, "export_report", g_mousePressed) | ftxui::reflect(g_exportReportBtnBox),
+                ftxui::text("   "),
+                renderButton(
+                    (!g_liveShareStatus.empty() && std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - g_liveShareStatusTime).count() < 3)
+                        ? g_liveShareStatus
+                        : "Live ссылка",
+                    g_liveShareBtnBox,
+                    ftxui::Color::GreenLight,
+                    "live_share",
+                    g_mousePressed
+                ) | ftxui::reflect(g_liveShareBtnBox),
                 ftxui::text(""),
                 ftxui::filler()
             })
@@ -1024,6 +1037,16 @@ inline ftxui::Element renderFTXUI(const MatchState& state, const Session& sessio
     // Auto-pick removed in v3.6.2
     bottomBarItems.push_back(ftxui::text("   "));
     bottomBarItems.push_back(renderButton("Отчёт", g_exportReportBtnBox, ftxui::Color::CyanLight, "export_report", g_mousePressed) | ftxui::reflect(g_exportReportBtnBox));
+    bottomBarItems.push_back(ftxui::text("   "));
+    bottomBarItems.push_back(renderButton(
+        (!g_liveShareStatus.empty() && std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - g_liveShareStatusTime).count() < 3)
+            ? g_liveShareStatus
+            : "Live ссылка",
+        g_liveShareBtnBox,
+        ftxui::Color::GreenLight,
+        "live_share",
+        g_mousePressed
+    ) | ftxui::reflect(g_liveShareBtnBox));
     if (g_agentFixed && !g_fixedAgentName.empty()) {
         bottomBarItems.push_back(fixedBadge);
     }
