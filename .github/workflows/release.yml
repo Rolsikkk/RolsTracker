@@ -65,7 +65,8 @@ jobs:
           VT_API_KEY: ${{ secrets.VT_API_KEY }}
         shell: pwsh
         run: |
-          if ([string]::IsNullOrWhiteSpace($env:VT_API_KEY)) {
+          $apiKey = $env:VT_API_KEY.Trim()
+          if ([string]::IsNullOrWhiteSpace($apiKey)) {
             Write-Host "VT_API_KEY secret is not set; skipping VirusTotal upload."
             exit 0
           }
@@ -73,7 +74,7 @@ jobs:
           $exe = "dist/RolsTracker-$ver.exe"
           $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
           $resp = curl.exe -sS -w "`n%{http_code}" -X POST "https://www.virustotal.com/api/v3/files" `
-            -H "x-apikey: $env:VT_API_KEY" `
+            -H "x-apikey: $apiKey" `
             -F "file=@$exe"
           $lines = $resp -split "`n"
           $code = $lines[-1].Trim()
