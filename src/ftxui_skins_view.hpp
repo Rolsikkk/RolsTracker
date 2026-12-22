@@ -360,8 +360,8 @@ inline ftxui::Element renderSkinDetailModal(const WeaponSkinInfo& w) {
 inline ftxui::Element renderPlayerSkins(const PlayerWeaponLoadout& loadout) {
     using namespace ftxui;
 
-    auto backBtn = (text(" ← Назад ") | bold | color(Color::CyanLight) | bgcolor(Color::RGB(16, 30, 34)) | reflect(g_backButtonBox));
-    auto trackerBtn = (text(" Tracker.gg ") | bold | color(Color::GreenLight) | bgcolor(Color::RGB(16, 34, 22)) | reflect(g_openTrackerBox));
+    auto backBtn = renderButton("← Назад", g_backButtonBox, Color::CyanLight, "back", g_mousePressed) | reflect(g_backButtonBox);
+    auto trackerBtn = renderButton("Tracker.gg", g_openTrackerBox, Color::GreenLight, "open_tracker", g_mousePressed) | reflect(g_openTrackerBox);
 
     // Group weapons into categories
     std::vector<WeaponSkinInfo> sidearms;
@@ -500,7 +500,7 @@ inline ftxui::Element renderPlayerSkins(const PlayerWeaponLoadout& loadout) {
     });
 
     Elements bottomArea;
-    bottomArea.push_back(hbox(Elements{ backBtn, text("   "), trackerBtn, text("   "), (text(" ↻ Рестарт ") | color(Color::RedLight) | bgcolor(Color::RGB(32, 16, 16)) | reflect(g_restartBtnBox)) }) | center);
+    bottomArea.push_back(hbox(Elements{ backBtn, text("   "), trackerBtn, text("   "), renderButton("↻ Рестарт", g_restartBtnBox, Color::RedLight, "restart_open", g_mousePressed) | reflect(g_restartBtnBox) }) | center);
 
     auto contentBox = vbox(Elements{
         headerBox,

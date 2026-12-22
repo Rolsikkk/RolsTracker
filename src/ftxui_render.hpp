@@ -117,7 +117,30 @@ extern bool g_showPostMatch;
 extern PostMatchInfo g_postMatchInfo;
 extern std::chrono::steady_clock::time_point g_postMatchStartTime;
 
-// Animated button renderer with idle, hover, pressed, and click animation
+// Flat tinted-badge button renderer with idle, hover, pressed, and click animation
+inline ftxui::Color getButtonTintBg(ftxui::Color baseColor, int level) {
+    // level: 0 = idle (dark subtle tint), 1 = hover (brighter tint)
+    if (baseColor == ftxui::Color::Red || baseColor == ftxui::Color::RedLight) {
+        return level == 0 ? ftxui::Color::RGB(36, 16, 18) : ftxui::Color::RGB(88, 28, 32);
+    }
+    if (baseColor == ftxui::Color::Cyan || baseColor == ftxui::Color::CyanLight) {
+        return level == 0 ? ftxui::Color::RGB(16, 32, 38) : ftxui::Color::RGB(26, 72, 86);
+    }
+    if (baseColor == ftxui::Color::Green || baseColor == ftxui::Color::GreenLight) {
+        return level == 0 ? ftxui::Color::RGB(16, 34, 22) : ftxui::Color::RGB(26, 78, 44);
+    }
+    if (baseColor == ftxui::Color::Yellow || baseColor == ftxui::Color::YellowLight) {
+        return level == 0 ? ftxui::Color::RGB(36, 30, 14) : ftxui::Color::RGB(86, 70, 22);
+    }
+    if (baseColor == ftxui::Color::Magenta || baseColor == ftxui::Color::MagentaLight) {
+        return level == 0 ? ftxui::Color::RGB(34, 16, 32) : ftxui::Color::RGB(82, 30, 74);
+    }
+    if (baseColor == ftxui::Color::Blue || baseColor == ftxui::Color::BlueLight) {
+        return level == 0 ? ftxui::Color::RGB(16, 24, 38) : ftxui::Color::RGB(30, 56, 98);
+    }
+    return level == 0 ? ftxui::Color::RGB(28, 30, 34) : ftxui::Color::RGB(68, 72, 82);
+}
+
 inline ftxui::Element renderButton(const std::string& text, const ftxui::Box& box, ftxui::Color baseColor, const std::string& btnId, bool isPressed) {
     bool isSkinModalActive = (g_currentView == AppView::PLAYER_STATS && !g_selectedSkinWeaponUuid.empty());
     bool isModalActive = isSkinModalActive || g_showOpenLogModal || g_showFirstRunModal;
@@ -130,22 +153,19 @@ inline ftxui::Element renderButton(const std::string& text, const ftxui::Box& bo
     bool justClicked = (g_activeButton == btnId) && (std::chrono::duration_cast<std::chrono::milliseconds>(now - g_lastButtonClickTime).count() < 220);
 
     if (pressed || justClicked) {
-        return ftxui::text(" ▶ " + text + " ◀ ") 
-            | ftxui::bold 
-            | ftxui::color(ftxui::Color::White) 
-            | ftxui::bgcolor(baseColor) 
-            | ftxui::borderHeavy;
+        return ftxui::text(" " + text + " ")
+            | ftxui::bold
+            | ftxui::color(ftxui::Color::Black)
+            | ftxui::bgcolor(baseColor);
     } else if (hovered) {
-        return ftxui::text(" ► " + text + " ◄ ") 
-            | ftxui::bold 
-            | ftxui::color(baseColor) 
-            | ftxui::inverted 
-            | ftxui::border;
+        return ftxui::text(" " + text + " ")
+            | ftxui::bold
+            | ftxui::color(ftxui::Color::White)
+            | ftxui::bgcolor(getButtonTintBg(baseColor, 1));
     } else {
-        return ftxui::text(" [ " + text + " ] ") 
-            | ftxui::bold 
-            | ftxui::color(baseColor) 
-            | ftxui::border;
+        return ftxui::text(" " + text + " ")
+            | ftxui::color(baseColor)
+            | ftxui::bgcolor(getButtonTintBg(baseColor, 0));
     }
 }
 
@@ -763,7 +783,7 @@ inline ftxui::Element renderFTXUI(const MatchState& state, const Session& sessio
 
         auto myMmrBadge = renderMyMMRBadge(myTier, myRR, myPeakTier, myPeakRR, 0);
 
-        auto restartBtn = (ftxui::text(" ↻ Рестарт ") | ftxui::color(ftxui::Color::RedLight) | ftxui::bgcolor(ftxui::Color::RGB(32, 16, 16)) | ftxui::reflect(g_restartBtnBox));
+        auto restartBtn = renderButton("↻ Рестарт", g_restartBtnBox, ftxui::Color::RedLight, "restart_open", g_mousePressed) | ftxui::reflect(g_restartBtnBox);
         auto pickAgentBtn = renderButton(g_agentFixed ? "СМЕНИТЬ АГЕНТА" : "ВЫБРАТЬ АГЕНТА", g_pickAgentBtnBox, ftxui::Color::GreenLight, "pick_agent_open", g_mousePressed) | ftxui::reflect(g_pickAgentBtnBox);
 
         auto fixedBadge = (g_agentFixed && !g_fixedAgentName.empty()) ? ftxui::hbox({
@@ -797,7 +817,7 @@ inline ftxui::Element renderFTXUI(const MatchState& state, const Session& sessio
                 ftxui::text("   "),
                 ftxui::text(""), // Auto-pick removed in v3.6.2
                 ftxui::text("   "),
-                (ftxui::text(" Отчёт ") | ftxui::color(ftxui::Color::CyanLight) | ftxui::bgcolor(ftxui::Color::RGB(16, 30, 34)) | ftxui::reflect(g_exportReportBtnBox)),
+                renderButton("Отчёт", g_exportReportBtnBox, ftxui::Color::CyanLight, "export_report", g_mousePressed) | ftxui::reflect(g_exportReportBtnBox),
                 ftxui::text(""),
                 ftxui::filler()
             })
@@ -971,7 +991,7 @@ inline ftxui::Element renderFTXUI(const MatchState& state, const Session& sessio
     uiElements.push_back(ftxui::filler());
     uiElements.push_back(ftxui::separator());
 
-    auto restartBtn = (ftxui::text(" ↻ Рестарт ") | ftxui::color(ftxui::Color::RedLight) | ftxui::bgcolor(ftxui::Color::RGB(32, 16, 16)) | ftxui::reflect(g_restartBtnBox));
+    auto restartBtn = renderButton("↻ Рестарт", g_restartBtnBox, ftxui::Color::RedLight, "restart_open", g_mousePressed) | ftxui::reflect(g_restartBtnBox);
     auto pickAgentBtn = renderButton(g_agentFixed ? "СМЕНИТЬ АГЕНТА" : "ВЫБРАТЬ АГЕНТА", g_pickAgentBtnBox, ftxui::Color::GreenLight, "pick_agent_open", g_mousePressed) | ftxui::reflect(g_pickAgentBtnBox);
 
     auto fixedBadge = (g_agentFixed && !g_fixedAgentName.empty()) ? ftxui::hbox({
@@ -1003,7 +1023,7 @@ inline ftxui::Element renderFTXUI(const MatchState& state, const Session& sessio
     bottomBarItems.push_back(ftxui::text("   "));
     // Auto-pick removed in v3.6.2
     bottomBarItems.push_back(ftxui::text("   "));
-    bottomBarItems.push_back((ftxui::text(" Отчёт ") | ftxui::color(ftxui::Color::CyanLight) | ftxui::bgcolor(ftxui::Color::RGB(16, 30, 34)) | ftxui::reflect(g_exportReportBtnBox)));
+    bottomBarItems.push_back(renderButton("Отчёт", g_exportReportBtnBox, ftxui::Color::CyanLight, "export_report", g_mousePressed) | ftxui::reflect(g_exportReportBtnBox));
     if (g_agentFixed && !g_fixedAgentName.empty()) {
         bottomBarItems.push_back(fixedBadge);
     }
@@ -1012,7 +1032,7 @@ inline ftxui::Element renderFTXUI(const MatchState& state, const Session& sessio
         bottomBarItems.push_back(dodgeControl);
     }
     bottomBarItems.push_back(ftxui::filler() | ftxui::flex);
-    bottomBarItems.push_back((ftxui::text(" Мои скины ") | ftxui::color(ftxui::Color::YellowLight) | ftxui::bgcolor(ftxui::Color::RGB(34, 30, 14)) | ftxui::reflect(g_myStatsBox)));
+    bottomBarItems.push_back(renderButton("Мои скины", g_myStatsBox, ftxui::Color::YellowLight, "my_stats", g_mousePressed) | ftxui::reflect(g_myStatsBox));
     bottomBarItems.push_back(ftxui::filler() | ftxui::flex);
 
     uiElements.push_back(ftxui::hbox(std::move(bottomBarItems)));

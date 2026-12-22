@@ -4035,23 +4035,18 @@ static void applyOptimalWindowSize() {
             int targetW = g_windowWidth > 0 ? g_windowWidth : 1080;
             int targetH = g_windowHeight > 0 ? g_windowHeight : 680;
 
-            HMONITOR hMon = MonitorFromWindow(console, MONITOR_DEFAULTTONEAREST);
+            // Always place the window at the default centered position on the primary monitor
+            HMONITOR hMon = MonitorFromPoint(POINT{ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
             MONITORINFO mi = { sizeof(mi) };
             if (GetMonitorInfoA(hMon, &mi)) {
-                RECT curRect;
-                if (GetWindowRect(console, &curRect)) {
-                    int newX = curRect.left;
-                    int newY = curRect.top;
-                    // Only adjust if overflowing work area boundaries
-                    if (newX + targetW > mi.rcWork.right) {
-                        newX = std::max((int)mi.rcWork.left, (int)mi.rcWork.right - targetW);
-                    }
-                    if (newY + targetH > mi.rcWork.bottom) {
-                        newY = std::max((int)mi.rcWork.top, (int)mi.rcWork.bottom - targetH);
-                    }
-                    MoveWindow(console, newX, newY, targetW, targetH, TRUE);
-                    SetWindowPos(console, NULL, newX, newY, targetW, targetH, SWP_NOZORDER | SWP_SHOWWINDOW);
-                }
+                int workW = (int)(mi.rcWork.right - mi.rcWork.left);
+                int workH = (int)(mi.rcWork.bottom - mi.rcWork.top);
+                if (targetW > workW) targetW = workW;
+                if (targetH > workH) targetH = workH;
+                int newX = (int)mi.rcWork.left + (workW - targetW) / 2;
+                int newY = (int)mi.rcWork.top + (workH - targetH) / 2;
+                MoveWindow(console, newX, newY, targetW, targetH, TRUE);
+                SetWindowPos(console, NULL, newX, newY, targetW, targetH, SWP_NOZORDER | SWP_SHOWWINDOW);
             }
         }
     }).detach();
